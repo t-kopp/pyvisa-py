@@ -173,9 +173,13 @@ def _find_listeners() -> Iterator[Tuple[int, int, int]]:  # type: ignore[no-rede
         for i in range(31):
             j = 0
             try:
-                if boardpad != i and gpib.listener(board, i):
+                if boardpad == i:
+                    continue
+                if gpib.listener(board, i):
                     yield board, i, j
-                elif boardpad != i:
+                # Only look for secondary addresses where something listens:
+                # one ALL_SAD check instead of 31 for every empty address.
+                elif gpib.listener(board, i, gpib_constants.sad.ALL_SAD):
                     for j in range(
                         gpib_constants.sad.FIRST_SAD, gpib_constants.sad.LAST_SAD + 1
                     ):

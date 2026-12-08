@@ -1,0 +1,1 @@
+Speed up GPIB resource listing: only scan the secondary addresses of a primary address when a listener answers on one of them.
