@@ -515,16 +515,51 @@ class TestHighlevelEventMethods:
         assert status == StatusCode.success
 
     def test_wait_on_event_timeout_raises(self, lib_and_session):
-        lib, _sess, sid = lib_and_session
+        lib, sess, sid = lib_and_session
+        sess._event_state.enable(
+            constants.EventType.service_request, constants.EventMechanism.queue
+        )
         with pytest.raises(errors.VisaIOError) as exc_info:
             lib.wait_on_event(sid, constants.EventType.service_request, 50)
         assert exc_info.value.error_code == StatusCode.error_timeout
 
     def test_wait_on_event_zero_timeout_raises(self, lib_and_session):
-        lib, _sess, sid = lib_and_session
+        lib, sess, sid = lib_and_session
+        sess._event_state.enable(
+            constants.EventType.service_request, constants.EventMechanism.queue
+        )
         with pytest.raises(errors.VisaIOError) as exc_info:
             lib.wait_on_event(sid, constants.EventType.service_request, 0)
         assert exc_info.value.error_code == StatusCode.error_timeout
+
+    @pytest.mark.parametrize(
+        "event_type",
+        [constants.EventType.service_request, constants.EventType.all_enabled],
+    )
+    @pytest.mark.parametrize("mechanism", [None, constants.EventMechanism.handler])
+    def test_wait_on_event_not_enabled_for_queue(
+        self, lib_and_session, event_type, mechanism
+    ):
+        lib, sess, sid = lib_and_session
+        if mechanism is not None:
+            sess._event_state.enable(constants.EventType.service_request, mechanism)
+        t0 = time.monotonic()
+        with pytest.raises(errors.VisaIOError) as exc_info:
+            lib.wait_on_event(sid, event_type, 5000)
+        assert exc_info.value.error_code == StatusCode.error_not_enabled
+        assert time.monotonic() - t0 < 1
+
+    def test_wait_on_event_disabled_queue_returns_queued_event(self, lib_and_session):
+        lib, sess, sid = lib_and_session
+        srq = constants.EventType.service_request
+        sess._event_state.enable(srq, constants.EventMechanism.queue)
+        sess._event_state.queue.put(EventContext(event_type=srq, context_id=7))
+        sess._event_state.disable(srq, constants.EventMechanism.queue)
+        etype, ectx, status = lib.wait_on_event(sid, srq, 5000)
+        assert (etype, ectx, status) == (srq, 7, StatusCode.success)
+        with pytest.raises(errors.VisaIOError) as exc_info:
+            lib.wait_on_event(sid, srq, 5000)
+        assert exc_info.value.error_code == StatusCode.error_not_enabled
 
     def test_wait_on_event_invalid_session(self, lib_and_session):
         lib, _, _ = lib_and_session

@@ -1002,7 +1002,23 @@ class PyVisaLibrary(highlevel.VisaLibraryBase):
             )
 
         et = None if in_event_type == constants.EventType.all_enabled else in_event_type
-        ctx = sess._event_state.queue.get_matching(et, timeout)
+        state = sess._event_state
+        if et is None:
+            enabled = any(state.is_queue_enabled(t) for t in list(state.enabled))
+        else:
+            enabled = state.is_queue_enabled(et)
+        if not enabled:
+            # Events queued before the queue was disabled can still be read,
+            # but there is nothing to wait for.
+            ctx = state.queue.get_matching(et, 0)
+            if ctx is None:
+                return (
+                    in_event_type,
+                    VISAEventContext(0),
+                    self.handle_return_value(session, StatusCode.error_not_enabled),
+                )
+            return ctx.event_type, VISAEventContext(ctx.context_id), StatusCode.success
+        ctx = state.queue.get_matching(et, timeout)
         if ctx is None:
             return (
                 in_event_type,
